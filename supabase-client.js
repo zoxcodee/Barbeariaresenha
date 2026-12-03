@@ -181,6 +181,17 @@
       fail(r.error);
       return 'apagado';
     },
+    removeBarber: async function (id) {
+      var api = requireClient();
+      var r = await api.from('barbers').delete().eq('id', id);
+      if (r.error && (r.error.code === '23503' || /foreign key|violates/i.test(r.error.message || ''))) {
+        var u = await api.from('barbers').update({ active: false }).eq('id', id);
+        fail(u.error);
+        return 'inativo';
+      }
+      fail(r.error);
+      return 'apagado';
+    },
     saveBarbers: async function (rows) {
       var res = await requireClient().from('barbers').upsert(rows, { onConflict: 'id' });
       fail(res.error);

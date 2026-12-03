@@ -26,7 +26,7 @@
     '.cf textarea,.cf select,.cf input[type=time],.cf input[type=number]{font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);padding:10px;border-radius:2px;width:100%}',
     '.cf .field input{background:var(--bg)}',
     '.cf-row{display:grid;gap:10px;align-items:center;padding:12px 0;border-top:1px dotted var(--line)}',
-    '.cf-row.svc{grid-template-columns:minmax(140px,1fr) minmax(140px,2fr) 120px auto}.cf-row.brb{grid-template-columns:minmax(140px,1fr) minmax(180px,1.2fr) auto}.cf-row.hr{grid-template-columns:110px auto 120px 120px}.cf-row.hr{overflow-wrap:anywhere}',
+    '.cf-row.svc{grid-template-columns:minmax(140px,1fr) minmax(140px,2fr) 120px auto}.cf-row.brb{grid-template-columns:minmax(140px,1fr) minmax(180px,1.2fr) auto auto}.cf-row.hr{grid-template-columns:110px auto 120px 120px}.cf-row.hr{overflow-wrap:anywhere}',
     '.cf-row input[type=text],.cf-row input:not([type]){background:var(--bg)}',
     '@media(max-width:900px){.cf-row.svc{grid-template-columns:minmax(120px,1fr) minmax(120px,2fr) 100px auto}.cf-row.hr{grid-template-columns:100px auto 1fr 1fr}}@media(max-width:760px){.cf-row.svc,.cf-row.brb,.cf-row.hr{grid-template-columns:minmax(0,1fr)}.cf-act .btn{flex:1 1 100%}}',
     '.cf-chk{display:flex;gap:8px;align-items:center;white-space:nowrap}.cf-chk input{width:auto}',
@@ -99,7 +99,7 @@
   }
   function brbRow(b) {
     b = b || { id: '', name: '', active: true };
-    return '<div class="cf-row brb" data-id="' + esc(b.id) + '"><input data-f="name" value="' + esc(b.name) + '" placeholder="Nome completo" aria-label="Nome"><input data-f="email" type="email" value="' + esc(b.email || '') + '" placeholder="E-mail de acesso do barbeiro" aria-label="E-mail de acesso"><label class="cf-chk"><input type="checkbox" data-f="active"' + (b.active ? ' checked' : '') + '> Ativo</label></div>';
+    return '<div class="cf-row brb" data-id="' + esc(b.id) + '"><input data-f="name" value="' + esc(b.name) + '" placeholder="Nome completo" aria-label="Nome"><input data-f="email" type="email" value="' + esc(b.email || '') + '" placeholder="E-mail de acesso do barbeiro" aria-label="E-mail de acesso"><label class="cf-chk"><input type="checkbox" data-f="active"' + (b.active ? ' checked' : '') + '> Ativo</label><button type=\"button\" class=\"btn btn-ghost btn-sm\" data-brb-del=\"1\" aria-label=\"Remover barbeiro\">Remover</button></div>';
   }
   function renderConfig(el, onSaved) {
     var sec = function (key, title, inner, extra) { return '<section class="cf-sec" data-sec="' + key + '"><h3>' + title + '</h3>' + inner + '<div class="cf-act"><button type="button" class="btn btn-primary" data-cf-save="' + key + '">Salvar</button>' + (extra || '') + '<span class="cf-msg" role="status"></span></div></section>'; };
@@ -120,6 +120,21 @@
         try {
           if (row.dataset.id) await window.bookingApi.removeService(row.dataset.id);
           row.remove();
+          await R.load(false); onSaved();
+        } catch (error) { window.Resenha.dialog({ title: 'Não foi possível remover', message: error.message }); }
+        return;
+      }
+      if (b.dataset.brbDel) {
+        var brow = b.closest('.cf-row.brb'), bnm = q(brow, 'name').value.trim() || 'este barbeiro';
+        if (!confirm('Remover \"' + bnm + '\"?')) return;
+        try {
+          if (brow.dataset.id) {
+            var res = await window.bookingApi.removeBarber(brow.dataset.id);
+            if (res === 'inativo') {
+              q(brow, 'active').checked = false;
+              window.Resenha.dialog({ title: 'Barbeiro desativado', message: bnm + ' já tem cortes ou agendamentos registrados, então foi apenas desativado para não perder o histórico.' });
+            } else brow.remove();
+          } else brow.remove();
           await R.load(false); onSaved();
         } catch (error) { window.Resenha.dialog({ title: 'Não foi possível remover', message: error.message }); }
         return;
