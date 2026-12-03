@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex, nofollow"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230a0a0a'/%3E%3Ctext x='32' y='46' font-size='40' font-weight='800' text-anchor='middle' fill='%23d4af37' font-family='Arial,sans-serif'%3ER%3C/text%3E%3C/svg%3E"><link rel="stylesheet" href="painel.css"><title>Painel do dono · Barbearia Resenha</title></head>
+<body>
+<div class="topbar"><div class="wrap"><span class="tag">Barbearia Resenha · painel do dono</span><button type="button" class="link" id="out" hidden>Sair</button></div></div>
+<div class="pole" aria-hidden="true"></div>
+<div class="wrap dash" id="app"></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="supabase-config.js"></script><script src="supabase-client.js"></script><script src="common.js"></script><script src="ui-dialog.js"></script><script src="ui-calendar.js"></script><script src="ui-pickers.js"></script>
+<script src="panel-extra.js"></script><script src="financeiro.js"></script>
+<script>
+(function () {
+  'use strict';
+  var R = window.Resenha, api = window.bookingApi, app = document.getElementById('app'), out = document.getElementById('out');
+  function login() {
+    out.hidden = true;
+    app.innerHTML = '<div class="login"><h2>Painel do dono</h2><p class="t">Só e-mails aprovados entram.</p><div class="field"><label for="l-mail">E-mail</label><input id="l-mail" type="email" autocomplete="email"></div>' +
+      '<div class="field"><label for="l-pass">Senha</label><input id="l-pass" type="password" autocomplete="current-password"></div>' +
+      '<button type="button" class="btn btn-primary" id="l-in">Entrar</button><button type="button" class="btn btn-ghost" id="l-up">Primeiro acesso? Criar conta</button></div>';
+    var v = function (id) { return document.getElementById(id).value.trim(); };
+    document.getElementById('l-in').onclick = async function () { try { await api.signIn(v('l-mail').toLowerCase(), document.getElementById('l-pass').value); panel(); } catch (e) { R.dialog({ message: e.message }); } };
+    document.getElementById('l-up').onclick = async function () {
+      var p = document.getElementById('l-pass').value; if (p.length < 8) return R.dialog({ message: 'Use uma senha com pelo menos 8 caracteres.' });
+      try { await api.signUp(v('l-mail').toLowerCase(), p); R.dialog({ kind: 'ok', title: 'Confirme seu e-mail', message: 'Abra o e-mail, confirme a conta e volte aqui para entrar.' }); } catch (e) { R.dialog({ message: e.message }); }
+    };
+  }
+  async function panel() {
+    out.hidden = false; await R.load(false);
+    app.innerHTML = '<div class="tabs" role="tablist"><button class="chip" data-t="fin">Financeiro</button><button class="chip" data-t="cfg">Configurações</button></div><div id="tab"></div>';
+    var tab = document.getElementById('tab');
+    async function show(t) {
+      [].forEach.call(app.querySelectorAll('[data-t]'), function (b) { b.setAttribute('aria-pressed', b.dataset.t === t); });
+      var fresh = tab.cloneNode(false); tab.replaceWith(fresh); tab = fresh;
+      if (t === 'fin') R.Fin.mount(tab, { admin: true });
+      else window.PanelExtra.renderConfig(tab, function () { R.load(false); });
+    }
+    app.querySelector('.tabs').onclick = function (e) { var b = e.target.closest('[data-t]'); if (b) show(b.dataset.t); };
+    show('fin');
+  }
+  out.onclick = async function () { try { await api.signOut(); } catch (e) {} login(); };
+  (async function () {
+    if (!api.isConfigured()) { app.innerHTML = '<div class="login"><h2>Configuração pendente</h2><p class="t">Preencha supabase-config.js.</p></div>'; return; }
+    var ok = false; try { ok = await api.restoreAdminSession(); } catch (e) {}
+    if (ok) panel(); else login();
+  })();
+})();
+</script></body></html>
