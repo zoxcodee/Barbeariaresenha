@@ -62,6 +62,15 @@
     return result.data === true;
   }
 
+  async function verifyPainel(api) {
+    var auth = await api.auth.getUser();
+    fail(auth.error);
+    if (!auth.data.user) return false;
+    var p = await api.rpc('is_painel');
+    fail(p.error);
+    return p.data === true;
+  }
+
   window.bookingApi = {
     isConfigured: function () { return configured; },
 
@@ -321,6 +330,39 @@
     },
     addLancamento: async function (row) { var r = await requireClient().from('lancamentos').insert(row); fail(r.error); },
     deleteLancamento: async function (id) { var r = await requireClient().from('lancamentos').delete().eq('id', id); fail(r.error); },
+
+    /* ---------- paineldono (mesmas funções do dono, acesso exclusivo por e-mail) ---------- */
+    listPainelEmails: async function () {
+      var r = await requireClient().from('painel_emails').select('email').order('email');
+      fail(r.error);
+      return r.data.map(function (x) { return x.email; });
+    },
+    addPainelEmail: async function (email) {
+      var r = await requireClient().from('painel_emails').insert({ email: email });
+      fail(r.error);
+    },
+    removePainelEmail: async function (email) {
+      var r = await requireClient().from('painel_emails').delete().eq('email', email);
+      fail(r.error);
+    },
+    signInPainel: async function (email, password) {
+      var api = requireClient();
+      var result = await api.auth.signInWithPassword({ email: email, password: password });
+      fail(result.error);
+      if (!await verifyPainel(api)) {
+        await api.auth.signOut();
+        throw new Error('Este painel é de acesso exclusivo. Seu e-mail não está liberado aqui.');
+      }
+    },
+    restorePainelSession: async function () {
+      var api = requireClient();
+      var session = await api.auth.getSession();
+      fail(session.error);
+      if (!session.data.session) return false;
+      if (await verifyPainel(api)) return true;
+      await api.auth.signOut();
+      return false;
+    },
 
     signIn: async function (email, password) {
       var api = requireClient();

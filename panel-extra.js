@@ -106,8 +106,10 @@
     el.innerHTML = '<div class="cf">' +
       sec('services', 'Cortes e valores', '<div id="cf-svc">' + R.services.filter(function (s) { return s.active !== false; }).map(svcRow).join('') + '</div>', '<button type="button" class="btn btn-ghost" data-cf-add="svc">Adicionar corte</button>') +
       sec('admins', 'Administradores (e-mails aprovados)', '<p class="sum-hint">Só estes e-mails acessam o painel do dono. A pessoa cria a conta em “Primeiro acesso” na tela de login e confirma o e-mail.</p><div id="cf-adm"></div><div class="field"><label for="cf-adm-new">Adicionar e-mail</label><input id="cf-adm-new" type="email" placeholder="barbeiro@exemplo.com"></div>', '') +
+      sec('painel', 'Paineldono (acesso exclusivo)', '<p class="sum-hint">Só estes e-mails entram em <b>paineldono.html</b>. Quem está aqui tem as mesmas funções do dono. Os outros administradores não conseguem abrir o paineldono. A pessoa cria a conta em “Primeiro acesso” e confirma o e-mail.</p><div id="cf-pnl"></div><div class="field"><label for="cf-pnl-new">Adicionar e-mail</label><input id="cf-pnl-new" type="email" placeholder="pessoa@exemplo.com"></div>', '') +
       sec('barbers', 'Barbeiros', '<p class="sum-hint">Preencha o nome e o e-mail de cada barbeiro. Ele abre <b>barbeiro.html</b>, digita nome e e-mail e entra, sem verificar e-mail. Os cortes que ele lança ficam salvos na conta dele, aparecem aqui no seu painel e entram no ranking.</p><div id="cf-brb">' + R.barbers.map(brbRow).join('') + '</div>', '<button type="button" class="btn btn-ghost" data-cf-add="brb">Adicionar barbeiro</button>') + '</div>';
     drawAdmins(el);
+    drawPainel(el);
     loadBarberEmails(el);
     if (el._cf) return;
     el._cf = true;
@@ -116,7 +118,7 @@
       if (b.dataset.cfAdd) { el.querySelector('#cf-' + b.dataset.cfAdd).insertAdjacentHTML('beforeend', b.dataset.cfAdd === 'svc' ? svcRow() : brbRow()); return; }
       if (b.dataset.svcDel) {
         var row = b.closest('.cf-row.svc'), nm = q(row, 'name').value.trim() || 'este corte';
-        if (!confirm('Remover "' + nm + '"?')) return;
+        if (!(await window.Resenha.dialog({ title: 'Remover corte?', message: '“' + nm + '” será removido da lista de cortes e valores.', kind: 'error', confirmText: 'Remover', cancelText: 'Cancelar' }))) return;
         try {
           if (row.dataset.id) await window.bookingApi.removeService(row.dataset.id);
           row.remove();
@@ -126,7 +128,7 @@
       }
       if (b.dataset.brbDel) {
         var brow = b.closest('.cf-row.brb'), bnm = q(brow, 'name').value.trim() || 'este barbeiro';
-        if (!confirm('Remover \"' + bnm + '\"?')) return;
+        if (!(await window.Resenha.dialog({ title: 'Remover barbeiro?', message: '“' + bnm + '” será removido da equipe e perderá o acesso ao painel. Se ele já tiver cortes lançados, será apenas desativado para manter o histórico.', kind: 'error', confirmText: 'Remover', cancelText: 'Cancelar' }))) return;
         try {
           if (brow.dataset.id) {
             var res = await window.bookingApi.removeBarber(brow.dataset.id);
@@ -137,6 +139,10 @@
           } else brow.remove();
           await R.load(false); onSaved();
         } catch (error) { window.Resenha.dialog({ title: 'Não foi possível remover', message: error.message }); }
+        return;
+      }
+      if (b.dataset.pnlDel) {
+        try { await window.bookingApi.removePainelEmail(b.dataset.pnlDel); drawPainel(el); } catch (error) { window.Resenha.dialog({ title: 'Não foi possível remover', message: error.message }); }
         return;
       }
       if (b.dataset.admDel) {
@@ -152,6 +158,13 @@
           var sv = [].map.call(box.querySelectorAll('.cf-row.svc'), function (r, n) { var name = q(r, 'name').value.trim(); return { id: r.dataset.id || (slug(name) + '-' + rid()), name: name, description: q(r, 'desc').value.trim(), minutes: 30, price: Number(q(r, 'price').value), active: true, sort: n + 1 }; });
           if (sv.some(function (x) { return !x.name || !(x.price >= 0); })) return fail('Preencha nome e valor de todos os cortes.');
           await api.saveServices(sv);
+        } else if (key === 'painel') {
+          var pm = v('pnl-new').toLowerCase();
+          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(pm)) return fail('Informe um e-mail válido.');
+          await api.addPainelEmail(pm);
+          box.querySelector('#cf-pnl-new').value = '';
+          await drawPainel(el);
+          msg.textContent = 'E-mail liberado no paineldono.'; return;
         } else if (key === 'admins') {
           var em = v('adm-new').toLowerCase();
           if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return fail('Informe um e-mail válido.');
@@ -188,6 +201,15 @@
       box.innerHTML = list.length ? list.map(function (m) {
         return '<div class="cf-row" style="grid-template-columns:minmax(0,1fr) auto"><span>' + esc(m) + (m === me ? ' (você)' : '') + '</span>' + (m === me ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-adm-del="' + esc(m) + '">Remover</button>') + '</div>';
       }).join('') : '<p class="sum-hint">Nenhum e-mail aprovado ainda. Seu acesso atual vem da tabela de administradores.</p>';
+    } catch (error) { box.innerHTML = '<p class="cf-msg err">' + esc(error.message) + '</p>'; }
+  }
+  async function drawPainel(el) {
+    var box = el.querySelector('#cf-pnl'); if (!box) return;
+    try {
+      var list = await window.bookingApi.listPainelEmails();
+      box.innerHTML = list.length ? list.map(function (m) {
+        return '<div class="cf-row" style="grid-template-columns:minmax(0,1fr) auto"><span>' + esc(m) + '</span><button type="button" class="btn btn-ghost btn-sm" data-pnl-del="' + esc(m) + '">Remover</button></div>';
+      }).join('') : '<p class="sum-hint">Nenhum e-mail liberado no paineldono ainda.</p>';
     } catch (error) { box.innerHTML = '<p class="cf-msg err">' + esc(error.message) + '</p>'; }
   }
   window.PanelExtra = { renderRanking: renderRanking, renderConfig: renderConfig };
