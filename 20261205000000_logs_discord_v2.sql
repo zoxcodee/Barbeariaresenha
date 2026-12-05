@@ -166,6 +166,40 @@ as $$
 $$;
 
 -- =====================================================================
+-- Um canal do Discord para cada tipo de log (um webhook por canal)
+-- =====================================================================
+-- Canais: acessos (login, entrou/saiu dos painéis, negado, administradores) · contas (cadastro, senha, e-mail da conta)
+--         produtos (serviços: nome, descrição, valor...) · financeiro (cortes e saídas) · equipe (barbeiros, e-mails,
+--         horários, bloqueios) · configuracoes (dados e horário da barbearia) · agenda · fechamento (ranking do dia)
+--         geral (o que não tiver canal próprio)
+-- Canal sem webhook cadastrado usa o webhook antigo de public.log_config (o "geral"), então nada se perde.
+create table if not exists public.log_canais (
+  canal text primary key check (canal in ('acessos', 'contas', 'produtos', 'financeiro', 'equipe',
+                                          'configuracoes', 'agenda', 'fechamento', 'geral')),
+  webhook_url text not null
+);
+alter table public.log_canais enable row level security;
+revoke all on public.log_canais from anon, authenticated;
+
+create or replace function public._log_canal(p_categoria text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case p_categoria
+    when 'Acessos' then 'acessos'
+    when 'Contas' then 'contas'
+    when 'Serviços' then 'produtos'
+    when 'Financeiro' then 'financeiro'
+    when 'Equipe' then 'equipe'
+    when 'Configurações' then 'configuracoes'
+    when 'Agenda' then 'agenda'
+    when 'Fechamento do dia' then 'fechamento'
+    else 'geral' end;
+$$;
+
+-- =====================================================================
 -- Montagem e envio do cartão (embed)
 -- =====================================================================
 
@@ -205,7 +239,10 @@ set search_path = ''
 as $$
 declare v_url text;
 begin
-  select webhook_url into v_url from public.log_config where id = 1;
+  select webhook_url into v_url from public.log_canais where canal = public._log_canal(p_categoria);
+  if v_url is null or btrim(v_url) = '' then
+    select webhook_url into v_url from public.log_config where id = 1;
+  end if;
   if v_url is null or btrim(v_url) = '' then return; end if;
   perform net.http_post(
     url := v_url,
@@ -215,7 +252,7 @@ begin
       'embeds', jsonb_build_array(public._log_embed_json(p_categoria, p_titulo, p_descricao, p_cor, p_campos))),
     headers := jsonb_build_object('Content-Type', 'application/json'));
 exception when others then
-  null;
+  perform public._log_erro('_log_embed', null, p_categoria, sqlerrm);
 end $$;
 
 -- Compatível com o teste do README: select public._log_discord('titulo', 'texto', 5763719);
@@ -234,7 +271,7 @@ revoke all on function
   public._log_chg(text, text), public._log_f(text, text, boolean), public._log_rot(text), public._log_val(text, jsonb),
   public._log_diff(jsonb, jsonb), public._log_barbeiro(text), public._log_dia_barbeiro(text, date),
   public._log_embed_json(text, text, text, integer, jsonb), public._log_embed(text, text, text, integer, jsonb),
-  public._log_discord(text, text, integer)
+  public._log_discord(text, text, integer), public._log_canal(text)
   from public, anon, authenticated;
 
 -- =====================================================================
@@ -284,6 +321,7 @@ begin
   end if;
   return new;
 exception when others then
+  perform public._log_erro('trg_log_auth_users', tg_op, tg_table_name, sqlerrm);
   if tg_op = 'DELETE' then return old; end if;
   return new;
 end $$;
@@ -356,6 +394,7 @@ begin
   if tg_op = 'DELETE' then return old; end if;
   return new;
 exception when others then
+  perform public._log_erro('trg_log_lancamentos', tg_op, tg_table_name, sqlerrm);
   if tg_op = 'DELETE' then return old; end if;
   return new;
 end $$;
@@ -391,7 +430,7 @@ begin
     v_c := jsonb_build_array(public._log_f('🧾 Serviço', r ->> 'name', false));
     if tg_op = 'UPDATE' then
       if v_unico and (o ->> 'active')::boolean and not (n ->> 'active')::boolean then
-        v_tit := '⏸️ Serviço desativado'; v_cor := 15105570; v_desc := 'Saiu da lista de serviços (os lançamentos antigos continuam).';
+        v_tit := '🗑️ Serviço removido / desativado'; v_cor := 15105570; v_desc := 'Saiu da lista. Se já tinha lançamentos, fica inativo para manter o histórico.';
       elsif v_unico and not (o ->> 'active')::boolean and (n ->> 'active')::boolean then
         v_tit := '▶️ Serviço reativado'; v_cor := 5763719;
       else
@@ -404,7 +443,8 @@ begin
       v_c := v_c || jsonb_build_array(
         public._log_f('💰 Valor', public._log_brl((r ->> 'price')::numeric)),
         public._log_f('⏱️ Duração', (r ->> 'minutes') || ' min'),
-        public._log_f('🔘 Ativo', public._log_val('active', r -> 'active')));
+        public._log_f('🔘 Ativo', public._log_val('active', r -> 'active')),
+        public._log_f('📝 Descrição', r ->> 'description', false));
     end if;
 
   elsif tg_table_name = 'barbers' then
@@ -412,7 +452,7 @@ begin
     v_c := jsonb_build_array(public._log_f('💈 Barbeiro', r ->> 'name', false));
     if tg_op = 'UPDATE' then
       if v_unico and (o ->> 'active')::boolean and not (n ->> 'active')::boolean then
-        v_tit := '⏸️ Barbeiro desativado'; v_cor := 15105570; v_desc := 'Não aparece mais para novos cortes (o histórico continua).';
+        v_tit := '🗑️ Barbeiro removido / desativado'; v_cor := 15105570; v_desc := 'Saiu da equipe. Se já tinha cortes, fica inativo para manter o histórico.';
       elsif v_unico and not (o ->> 'active')::boolean and (n ->> 'active')::boolean then
         v_tit := '▶️ Barbeiro reativado'; v_cor := 10181046;
       else
@@ -491,6 +531,7 @@ begin
   if v_del then return old; end if;
   return new;
 exception when others then
+  perform public._log_erro('trg_log_config', tg_op, tg_table_name, sqlerrm);
   if tg_op = 'DELETE' then return old; end if;
   return new;
 end $$;
@@ -524,6 +565,7 @@ begin
   end if;
   return new;
 exception when others then
+  perform public._log_erro('trg_log_appointments', tg_op, tg_table_name, sqlerrm);
   return new;
 end $$;
 
@@ -748,39 +790,210 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
-declare v_url text;
+declare v_fallback text; v_demo jsonb; r record;
 begin
-  select webhook_url into v_url from public.log_config where id = 1;
-  if v_url is null or btrim(v_url) = '' then raise notice 'Cadastre o webhook em public.log_config primeiro.'; return; end if;
-  perform net.http_post(
-    url := v_url,
-    body := jsonb_build_object(
-      'username', 'Barbearia Resenha · Logs',
-      'allowed_mentions', jsonb_build_object('parse', jsonb_build_array()),
-      'embeds', jsonb_build_array(
-        public._log_embed_json('Financeiro', '✂️ Novo corte lançado', '**R$ 55,00** · Corte + barba', 5763719, jsonb_build_array(
-          public._log_f('💰 Valor', 'R$ 55,00'), public._log_f('💈 Barbeiro', 'Rafael'), public._log_f('📅 Data', public._log_data(current_date)),
-          public._log_f('📊 Barbeiro neste dia', '3 cortes · R$ 165,00', false))),
-        public._log_embed_json('Financeiro', '💸 Nova saída registrada', '**R$ 120,00** · Produtos', 15548997, jsonb_build_array(
-          public._log_f('💰 Valor', 'R$ 120,00'), public._log_f('📅 Data', public._log_data(current_date)),
-          public._log_f('📉 Saídas do mês', 'R$ 840,00'))),
-        public._log_embed_json('Serviços', '✏️ Serviço alterado', '', 3447003, jsonb_build_array(
-          public._log_f('🧾 Serviço', 'Corte', false),
-          public._log_f('💰 Valor', E'**Antes:** R$ 55,00\n**Agora:** R$ 60,00', false),
-          public._log_f('📝 Descrição', E'**Antes:** Tesoura ou máquina\n**Agora:** Tesoura, máquina e navalha', false))),
-        public._log_embed_json('Equipe', '💈 Novo barbeiro adicionado', '', 10181046, jsonb_build_array(
-          public._log_f('💈 Barbeiro', 'Diego Tavares', false))),
-        public._log_embed_json('Equipe', '📧 E-mail de barbeiro liberado', 'Esse e-mail já pode entrar no painel do barbeiro.', 15418782, jsonb_build_array(
-          public._log_f('📧 E-mail de acesso', 'diego@exemplo.com', false))),
-        public._log_embed_json('Financeiro', '🗑️ Corte removido', '**R$ 55,00** · Corte', 15105570, jsonb_build_array(
-          public._log_f('👤 Por', 'dono@exemplo.com'))),
-        public._log_embed_json('Acessos', '⛔ Acesso NEGADO ao paineldono', 'A conta existe, mas não está liberada para este painel.', 10038562, '[]'::jsonb),
-        public._log_embed_json('Fechamento do dia', '🏆 Fechamento · ' || public._log_data(current_date),
-          '👑 **Destaque do dia:** Rafael com 8 cortes.', 15844367, jsonb_build_array(
-            public._log_f('🏆 Ranking do dia', E'🥇 **Rafael** — 8 cortes · R$ 440,00\n🥈 **Diego** — 6 cortes · R$ 330,00\n🥉 **Marcos** — 4 cortes · R$ 220,00', false)))
-    )),
-    headers := jsonb_build_object('Content-Type', 'application/json'));
+  select webhook_url into v_fallback from public.log_config where id = 1;
+  v_demo := jsonb_build_array(
+    jsonb_build_object('cat', 'Financeiro', 'e', public._log_embed_json('Financeiro', '✂️ Novo corte lançado', '**R$ 55,00** · Corte + barba', 5763719, jsonb_build_array(
+      public._log_f('💰 Valor', 'R$ 55,00'), public._log_f('💈 Barbeiro', 'Rafael'), public._log_f('📅 Data', public._log_data(current_date)),
+      public._log_f('📊 Barbeiro neste dia', '3 cortes · R$ 165,00', false)))),
+    jsonb_build_object('cat', 'Financeiro', 'e', public._log_embed_json('Financeiro', '💸 Nova saída registrada', '**R$ 120,00** · Produtos', 15548997, jsonb_build_array(
+      public._log_f('💰 Valor', 'R$ 120,00'), public._log_f('📅 Data', public._log_data(current_date)),
+      public._log_f('📉 Saídas do mês', 'R$ 840,00')))),
+    jsonb_build_object('cat', 'Financeiro', 'e', public._log_embed_json('Financeiro', '🗑️ Corte removido', '**R$ 55,00** · Corte', 15105570, jsonb_build_array(
+      public._log_f('👤 Por', 'dono@exemplo.com')))),
+    jsonb_build_object('cat', 'Serviços', 'e', public._log_embed_json('Serviços', '✏️ Serviço alterado', '', 3447003, jsonb_build_array(
+      public._log_f('🧾 Serviço', 'Corte', false),
+      public._log_f('💰 Valor', E'**Antes:** R$ 55,00\n**Agora:** R$ 60,00', false),
+      public._log_f('📝 Descrição', E'**Antes:** Tesoura ou máquina\n**Agora:** Tesoura, máquina e navalha', false)))),
+    jsonb_build_object('cat', 'Equipe', 'e', public._log_embed_json('Equipe', '💈 Novo barbeiro adicionado', '', 10181046, jsonb_build_array(
+      public._log_f('💈 Barbeiro', 'Diego Tavares', false)))),
+    jsonb_build_object('cat', 'Equipe', 'e', public._log_embed_json('Equipe', '📧 E-mail de barbeiro liberado', 'Esse e-mail já pode entrar no painel do barbeiro.', 15418782, jsonb_build_array(
+      public._log_f('📧 E-mail de acesso', 'diego@exemplo.com', false)))),
+    jsonb_build_object('cat', 'Acessos', 'e', public._log_embed_json('Acessos', '🔐 Login realizado', '', 1752220, jsonb_build_array(
+      public._log_f('📧 E-mail', 'dono@exemplo.com'), public._log_f('🔑 Acessos', 'administrador')))),
+    jsonb_build_object('cat', 'Acessos', 'e', public._log_embed_json('Acessos', '⛔ Acesso NEGADO ao paineldono', 'A conta existe, mas não está liberada para este painel.', 10038562, '[]'::jsonb)),
+    jsonb_build_object('cat', 'Contas', 'e', public._log_embed_json('Contas', '🔑 Senha alterada', 'A senha foi trocada (ela nunca aparece nos logs).', 15965202, jsonb_build_array(
+      public._log_f('📧 E-mail', 'dono@exemplo.com')))),
+    jsonb_build_object('cat', 'Fechamento do dia', 'e', public._log_embed_json('Fechamento do dia', '🏆 Fechamento · ' || public._log_data(current_date),
+      '👑 **Destaque do dia:** Rafael com 8 cortes.', 15844367, jsonb_build_array(
+        public._log_f('🏆 Ranking do dia', E'🥇 **Rafael** — 8 cortes · R$ 440,00\n🥈 **Diego** — 6 cortes · R$ 330,00\n🥉 **Marcos** — 4 cortes · R$ 220,00', false)))));
+
+  -- uma mensagem por webhook (cada canal recebe só os exemplos dele)
+  for r in
+    select coalesce(nullif(btrim(c.webhook_url), ''), v_fallback) as url, jsonb_agg(x.e order by x.ord) as embeds
+    from (select t.j ->> 'cat' as cat, t.j -> 'e' as e, t.ord from jsonb_array_elements(v_demo) with ordinality as t(j, ord)) x
+    left join public.log_canais c on c.canal = public._log_canal(x.cat)
+    group by coalesce(nullif(btrim(c.webhook_url), ''), v_fallback)
+  loop
+    if r.url is not null and btrim(r.url) <> '' then
+      perform net.http_post(
+        url := r.url,
+        body := jsonb_build_object(
+          'username', 'Barbearia Resenha · Logs',
+          'allowed_mentions', jsonb_build_object('parse', jsonb_build_array()),
+          'embeds', r.embeds),
+        headers := jsonb_build_object('Content-Type', 'application/json'));
+    end if;
+  end loop;
 end $$;
 revoke all on function public.log_demo() from public, anon, authenticated;
+
+-- =====================================================================
+-- Rede de segurança: erros dos logs, auditoria completa e restauração
+-- =====================================================================
+
+-- Se um log falhar, o motivo fica aqui (antes era engolido em silêncio). Veja: select * from public.log_erros order by quando desc;
+create table if not exists public.log_erros (
+  id bigserial primary key,
+  quando timestamptz not null default now(),
+  origem text,
+  operacao text,
+  tabela text,
+  erro text
+);
+alter table public.log_erros enable row level security;
+revoke all on public.log_erros from anon, authenticated;
+
+create or replace function public._log_erro(p_origem text, p_op text, p_tabela text, p_erro text)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.log_erros (origem, operacao, tabela, erro) values (p_origem, p_op, p_tabela, left(p_erro, 500));
+  delete from public.log_erros where quando < now() - interval '30 days';
+exception when others then
+  null;
+end $$;
+
+-- Auditoria: guarda no banco TODA inclusão, alteração e remoção (com a linha inteira antes e depois).
+-- Mesmo que o Discord falhe, nada se perde, e dá para restaurar o que foi removido.
+create table if not exists public.auditoria (
+  id bigserial primary key,
+  quando timestamptz not null default now(),
+  tabela text not null,
+  operacao text not null,
+  quem text,
+  antes jsonb,
+  depois jsonb
+);
+create index if not exists auditoria_quando_idx on public.auditoria (quando desc);
+create index if not exists auditoria_tabela_idx on public.auditoria (tabela, operacao, quando desc);
+alter table public.auditoria enable row level security;
+revoke all on public.auditoria from anon, authenticated;
+
+create or replace function public.trg_auditoria()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare v jsonb; v_quem text;
+begin
+  if tg_op = 'UPDATE' and to_jsonb(old) = to_jsonb(new) then return new; end if;
+  v := case when tg_op = 'DELETE' then to_jsonb(old) else to_jsonb(new) end;
+  v_quem := case when (select auth.uid()) is not null then public._log_quem()
+                 else coalesce(nullif(v ->> 'created_email', ''), 'SQL Editor / sistema') end;
+  insert into public.auditoria (tabela, operacao, quem, antes, depois)
+  values (tg_table_name, tg_op, v_quem,
+          case when tg_op in ('UPDATE', 'DELETE') then to_jsonb(old) end,
+          case when tg_op in ('INSERT', 'UPDATE') then to_jsonb(new) end);
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+exception when others then
+  perform public._log_erro('trg_auditoria', tg_op, tg_table_name, sqlerrm);
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end $$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['lancamentos', 'services', 'barbers', 'barber_emails', 'admin_emails', 'painel_emails',
+                           'shop_settings', 'business_hours', 'barber_hours', 'barber_blocks', 'appointments'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('drop trigger if exists auditoria on public.%I', t);
+      execute format('create trigger auditoria after insert or update or delete on public.%I
+                      for each row execute function public.trg_auditoria()', t);
+    end if;
+  end loop;
+end $$;
+
+-- Restaura UM corte/saída removido (use o id da tabela auditoria). Ex.: select public.restaurar_lancamento(12);
+create or replace function public.restaurar_lancamento(p_auditoria_id bigint)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare a record;
+begin
+  select * into a from public.auditoria where id = p_auditoria_id and tabela = 'lancamentos' and operacao = 'DELETE';
+  if not found then return 'Não encontrei essa remoção na auditoria.'; end if;
+  insert into public.lancamentos
+    select (jsonb_populate_record(null::public.lancamentos, a.antes)).*
+  on conflict (id) do nothing;
+  return 'Restaurado.';
+end $$;
+
+-- Restaura TODOS os cortes/saídas removidos desde uma data (padrão: últimos 7 dias). Devolve quantos voltaram.
+-- Ex.: select public.restaurar_lancamentos_removidos(now() - interval '1 day');
+create or replace function public.restaurar_lancamentos_removidos(p_desde timestamptz default now() - interval '7 days')
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare n integer;
+begin
+  with rec as (
+    select distinct on (a.antes ->> 'id') a.antes
+    from public.auditoria a
+    where a.tabela = 'lancamentos' and a.operacao = 'DELETE' and a.quando >= p_desde
+    order by a.antes ->> 'id', a.quando desc
+  ), ins as (
+    insert into public.lancamentos
+      select (jsonb_populate_record(null::public.lancamentos, rec.antes)).* from rec
+    on conflict (id) do nothing
+    returning 1
+  )
+  select count(*) into n from ins;
+  return n;
+end $$;
+
+-- Diagnóstico: o que está ligado e o que deu erro. Rode: select * from public.log_status();
+create or replace function public.log_status()
+returns table (item text, situacao text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select 'canal: ' || c,
+         case when exists (select 1 from public.log_canais where canal = c and btrim(webhook_url) <> '') then 'webhook próprio'
+              when exists (select 1 from public.log_config where id = 1 and btrim(webhook_url) <> '') then 'usa o webhook geral'
+              else 'SEM webhook (nada é enviado)' end
+  from unnest(array['acessos', 'contas', 'produtos', 'financeiro', 'equipe', 'configuracoes', 'agenda', 'fechamento']) as c
+  union all
+  select 'gatilho de log: ' || t,
+         case when exists (select 1 from pg_trigger g join pg_class k on k.oid = g.tgrelid join pg_namespace n on n.oid = k.relnamespace
+                           where n.nspname = 'public' and k.relname = t and not g.tgisinternal
+                             and g.tgname in ('log_config', 'log_lancamentos', 'log_appointments'))
+              then 'ligado' else 'NÃO ligado' end
+  from unnest(array['lancamentos', 'services', 'barbers', 'barber_emails', 'admin_emails', 'painel_emails',
+                    'shop_settings', 'business_hours', 'barber_hours', 'barber_blocks']) as t
+  union all
+  select 'gatilho de login/contas', case when exists (select 1 from pg_trigger where tgname = 'log_auth_users' and not tgisinternal) then 'ligado' else 'NÃO ligado' end
+  union all
+  select 'auditoria (linhas guardadas)', count(*)::text from public.auditoria
+  union all
+  select 'erros de log (últimos 7 dias)', count(*)::text from public.log_erros where quando > now() - interval '7 days';
+$$;
+
+revoke all on function public._log_erro(text, text, text, text), public.trg_auditoria(),
+  public.restaurar_lancamento(bigint), public.restaurar_lancamentos_removidos(timestamptz), public.log_status()
+  from public, anon, authenticated;
 
 notify pgrst, 'reload schema';
