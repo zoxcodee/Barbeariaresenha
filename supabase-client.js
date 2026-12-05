@@ -71,6 +71,11 @@
     return p.data === true;
   }
 
+  /* Registra no log do Discord (entrada, saída, acesso negado). Nunca atrapalha o uso do painel. */
+  async function logAcesso(api, tipo, painel) {
+    try { await api.rpc('log_acesso', { p_tipo: tipo, p_painel: painel }); } catch (e) {}
+  }
+
   window.bookingApi = {
     isConfigured: function () { return configured; },
 
@@ -337,16 +342,19 @@
       var result = await api.auth.signInWithPassword({ email: email, password: password });
       fail(result.error);
       if (!await verifyPainel(api)) {
+        await logAcesso(api, 'negado', 'paineldono');
         await api.auth.signOut();
         throw new Error('Este painel é de acesso exclusivo. Seu e-mail não está liberado aqui.');
       }
+      await logAcesso(api, 'entrada', 'paineldono');
     },
     restorePainelSession: async function () {
       var api = requireClient();
       var session = await api.auth.getSession();
       fail(session.error);
       if (!session.data.session) return false;
-      if (await verifyPainel(api)) return true;
+      if (await verifyPainel(api)) { await logAcesso(api, 'entrada', 'paineldono'); return true; }
+      await logAcesso(api, 'negado', 'paineldono');
       await api.auth.signOut();
       return false;
     },
@@ -356,9 +364,11 @@
       var result = await api.auth.signInWithPassword({ email: email, password: password });
       fail(result.error);
       if (!await verifyAdmin(api)) {
+        await logAcesso(api, 'negado', 'dono');
         await api.auth.signOut();
         throw new Error('Este usuário não tem acesso ao painel. Peça ao administrador para autorizá-lo.');
       }
+      await logAcesso(api, 'entrada', 'dono');
     },
 
     restoreAdminSession: async function () {
@@ -366,13 +376,16 @@
       var session = await api.auth.getSession();
       fail(session.error);
       if (!session.data.session) return false;
-      if (await verifyAdmin(api)) return true;
+      if (await verifyAdmin(api)) { await logAcesso(api, 'entrada', 'dono'); return true; }
+      await logAcesso(api, 'negado', 'dono');
       await api.auth.signOut();
       return false;
     },
 
-    signOut: async function () {
-      var result = await requireClient().auth.signOut();
+    signOut: async function (painel) {
+      var api = requireClient();
+      if (painel) await logAcesso(api, 'logout', painel);
+      var result = await api.auth.signOut();
       fail(result.error);
     }
   };

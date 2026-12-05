@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex, nofollow"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230a0a0a'/%3E%3Ctext x='32' y='46' font-size='40' font-weight='800' text-anchor='middle' fill='%23d4af37' font-family='Arial,sans-serif'%3ER%3C/text%3E%3C/svg%3E"><link rel="stylesheet" href="painel.css"><title>Barbearia Resenha</title></head>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex, nofollow"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230a0a0a'/%3E%3Ctext x='32' y='46' font-size='40' font-weight='800' text-anchor='middle' fill='%23d4af37' font-family='Arial,sans-serif'%3ER%3C/text%3E%3C/svg%3E"><link rel="stylesheet" href="painel.css"><title>Painel do dono · Barbearia Resenha</title></head>
 <body>
-<div class="topbar"><div class="wrap"><span class="tag">Barbearia Resenha</span><button type="button" class="link" id="out" hidden>Sair</button></div></div>
+<div class="topbar"><div class="wrap"><span class="tag">Barbearia Resenha · painel do dono</span><button type="button" class="link" id="out" hidden>Sair</button></div></div>
 <div class="pole" aria-hidden="true"></div>
 <div class="wrap dash" id="app"></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
@@ -37,7 +37,7 @@
     app.querySelector('.tabs').onclick = function (e) { var b = e.target.closest('[data-t]'); if (b) show(b.dataset.t); };
     show('fin');
   }
-  out.onclick = async function () { try { await api.signOut(); } catch (e) {} login(); };
+  out.onclick = async function () { try { await api.signOut('dono'); } catch (e) {} login(); };
   (async function () {
     if (!api.isConfigured()) { app.innerHTML = '<div class="login"><h2>Configuração pendente</h2><p class="t">Preencha supabase-config.js.</p></div>'; return; }
     var ok = false; try { ok = await api.restoreAdminSession(); } catch (e) {}
