@@ -4,7 +4,7 @@
 -- O que muda em relação à v1:
 --   * Cada log vira um "cartão" com categoria no topo, título, campos organizados, rodapé e horário.
 --   * Cada tipo de evento tem sua própria cor (veja a legenda no README ou rode: select public.log_demo();).
---   * Alterações mostram "antes → depois" (valor, nome, horário, ativo, etc.).
+--   * Alterações mostram cada campo mudado com "Antes" e "Agora" (valor, nome, descrição, horário, ativo, ordem etc.).
 --   * Novos registros: horários da barbearia, horários e bloqueios dos barbeiros, senha alterada,
 --     redefinição de senha, e-mail da conta alterado, conta excluída, serviço desativado/reativado.
 --   * Entrada de corte mostra quantos cortes o barbeiro já fez no dia; saída mostra o total de saídas do mês.
@@ -55,7 +55,7 @@ immutable
 set search_path = ''
 as $$ select lpad((p_slot / 2)::text, 2, '0') || ':' || case when p_slot % 2 = 0 then '00' else '30' end; $$;
 
--- mostra só o valor novo, ou "antes → depois" quando mudou
+-- mostra só o valor atual, ou "Antes / Agora" em duas linhas quando mudou
 create or replace function public._log_chg(p_antes text, p_depois text)
 returns text
 language sql
@@ -63,7 +63,7 @@ immutable
 set search_path = ''
 as $$
   select case when p_antes is not distinct from p_depois then coalesce(p_depois, '—')
-              else coalesce(p_antes, '—') || ' → ' || coalesce(p_depois, '—') end;
+              else '**Antes:** ' || left(coalesce(p_antes, '—'), 400) || E'\n**Agora:** ' || left(coalesce(p_depois, '—'), 400) end;
 $$;
 
 -- campo de embed (nunca vazio, nunca maior que o limite do Discord)
@@ -107,6 +107,7 @@ as $$
     when 'open_time' then '🕘 Abre'
     when 'close_time' then '🕗 Fecha'
     when 'barber_id' then '💈 Barbeiro'
+    when 'sort' then '🔢 Ordem na lista'
     else p_chave end;
 $$;
 
@@ -126,7 +127,7 @@ as $$
     else p_valor #>> '{}' end;
 $$;
 
--- lista de campos "antes → depois" para tudo que mudou entre duas linhas
+-- lista de campos alterados entre duas linhas, cada um com Antes e Agora
 create or replace function public._log_diff(p_antes jsonb, p_depois jsonb)
 returns jsonb
 language sql
@@ -135,11 +136,11 @@ set search_path = ''
 as $$
   select coalesce(jsonb_agg(public._log_f(
            public._log_rot(k.key),
-           left(public._log_val(k.key, p_antes -> k.key), 200) || ' → ' || left(public._log_val(k.key, p_depois -> k.key), 200),
+           public._log_chg(public._log_val(k.key, p_antes -> k.key), public._log_val(k.key, p_depois -> k.key)),
            false)), '[]'::jsonb)
   from jsonb_object_keys(p_depois) as k(key)
   where (p_antes -> k.key) is distinct from (p_depois -> k.key)
-    and k.key not in ('id', 'sort');
+    and k.key <> 'id';
 $$;
 
 create or replace function public._log_barbeiro(p_id text)
@@ -764,7 +765,9 @@ begin
           public._log_f('💰 Valor', 'R$ 120,00'), public._log_f('📅 Data', public._log_data(current_date)),
           public._log_f('📉 Saídas do mês', 'R$ 840,00'))),
         public._log_embed_json('Serviços', '✏️ Serviço alterado', '', 3447003, jsonb_build_array(
-          public._log_f('🧾 Serviço', 'Corte', false), public._log_f('💰 Valor', 'R$ 55,00 → R$ 60,00', false))),
+          public._log_f('🧾 Serviço', 'Corte', false),
+          public._log_f('💰 Valor', E'**Antes:** R$ 55,00\n**Agora:** R$ 60,00', false),
+          public._log_f('📝 Descrição', E'**Antes:** Tesoura ou máquina\n**Agora:** Tesoura, máquina e navalha', false))),
         public._log_embed_json('Equipe', '💈 Novo barbeiro adicionado', '', 10181046, jsonb_build_array(
           public._log_f('💈 Barbeiro', 'Diego Tavares', false))),
         public._log_embed_json('Equipe', '📧 E-mail de barbeiro liberado', 'Esse e-mail já pode entrar no painel do barbeiro.', 15418782, jsonb_build_array(
@@ -775,7 +778,7 @@ begin
         public._log_embed_json('Fechamento do dia', '🏆 Fechamento · ' || public._log_data(current_date),
           '👑 **Destaque do dia:** Rafael com 8 cortes.', 15844367, jsonb_build_array(
             public._log_f('🏆 Ranking do dia', E'🥇 **Rafael** — 8 cortes · R$ 440,00\n🥈 **Diego** — 6 cortes · R$ 330,00\n🥉 **Marcos** — 4 cortes · R$ 220,00', false)))
-    ),
+    )),
     headers := jsonb_build_object('Content-Type', 'application/json'));
 end $$;
 revoke all on function public.log_demo() from public, anon, authenticated;
