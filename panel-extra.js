@@ -101,15 +101,14 @@
     b = b || { id: '', name: '', active: true };
     return '<div class="cf-row brb" data-id="' + esc(b.id) + '"><input data-f="name" value="' + esc(b.name) + '" placeholder="Nome completo" aria-label="Nome"><input data-f="email" type="email" value="' + esc(b.email || '') + '" placeholder="E-mail de acesso do barbeiro" aria-label="E-mail de acesso"><label class="cf-chk"><input type="checkbox" data-f="active"' + (b.active ? ' checked' : '') + '> Ativo</label><button type=\"button\" class=\"btn btn-ghost btn-sm\" data-brb-del=\"1\" aria-label=\"Remover barbeiro\">Remover</button></div>';
   }
-  function renderConfig(el, onSaved) {
+  function renderConfig(el, onSaved, opts) {
+    var noAccess = !!(opts && opts.noAccess); /* paineldono: sem a gestão de administradores */
     var sec = function (key, title, inner, extra) { return '<section class="cf-sec" data-sec="' + key + '"><h3>' + title + '</h3>' + inner + '<div class="cf-act"><button type="button" class="btn btn-primary" data-cf-save="' + key + '">Salvar</button>' + (extra || '') + '<span class="cf-msg" role="status"></span></div></section>'; };
     el.innerHTML = '<div class="cf">' +
       sec('services', 'Cortes e valores', '<div id="cf-svc">' + R.services.filter(function (s) { return s.active !== false; }).map(svcRow).join('') + '</div>', '<button type="button" class="btn btn-ghost" data-cf-add="svc">Adicionar corte</button>') +
-      sec('admins', 'Administradores (e-mails aprovados)', '<p class="sum-hint">Só estes e-mails acessam o painel do dono. A pessoa cria a conta em “Primeiro acesso” na tela de login e confirma o e-mail.</p><div id="cf-adm"></div><div class="field"><label for="cf-adm-new">Adicionar e-mail</label><input id="cf-adm-new" type="email" placeholder="barbeiro@exemplo.com"></div>', '') +
-      sec('painel', 'Paineldono (acesso exclusivo)', '<p class="sum-hint">Só estes e-mails entram em <b>paineldono.html</b>. Quem está aqui tem as mesmas funções do dono. Os outros administradores não conseguem abrir o paineldono. A pessoa cria a conta em “Primeiro acesso” e confirma o e-mail.</p><div id="cf-pnl"></div><div class="field"><label for="cf-pnl-new">Adicionar e-mail</label><input id="cf-pnl-new" type="email" placeholder="pessoa@exemplo.com"></div>', '') +
+      (noAccess ? '' : sec('admins', 'Administradores (e-mails aprovados)', '<p class="sum-hint">Só estes e-mails acessam o painel do dono. A pessoa cria a conta em “Primeiro acesso” na tela de login e confirma o e-mail.</p><div id="cf-adm"></div><div class="field"><label for="cf-adm-new">Adicionar e-mail</label><input id="cf-adm-new" type="email" placeholder="barbeiro@exemplo.com"></div>', '')) +
       sec('barbers', 'Barbeiros', '<p class="sum-hint">Preencha o nome e o e-mail de cada barbeiro. Ele abre <b>barbeiro.html</b>, digita nome e e-mail e entra, sem verificar e-mail. Os cortes que ele lança ficam salvos na conta dele, aparecem aqui no seu painel e entram no ranking.</p><div id="cf-brb">' + R.barbers.map(brbRow).join('') + '</div>', '<button type="button" class="btn btn-ghost" data-cf-add="brb">Adicionar barbeiro</button>') + '</div>';
     drawAdmins(el);
-    drawPainel(el);
     loadBarberEmails(el);
     if (el._cf) return;
     el._cf = true;
@@ -141,10 +140,6 @@
         } catch (error) { window.Resenha.dialog({ title: 'Não foi possível remover', message: error.message }); }
         return;
       }
-      if (b.dataset.pnlDel) {
-        try { await window.bookingApi.removePainelEmail(b.dataset.pnlDel); drawPainel(el); } catch (error) { window.Resenha.dialog({ title: 'Não foi possível remover', message: error.message }); }
-        return;
-      }
       if (b.dataset.admDel) {
         try { await window.bookingApi.removeAdminEmail(b.dataset.admDel); drawAdmins(el); } catch (error) { window.Resenha.dialog({ title: 'Não foi possível remover', message: error.message }); }
         return;
@@ -158,13 +153,6 @@
           var sv = [].map.call(box.querySelectorAll('.cf-row.svc'), function (r, n) { var name = q(r, 'name').value.trim(); return { id: r.dataset.id || (slug(name) + '-' + rid()), name: name, description: q(r, 'desc').value.trim(), minutes: 30, price: Number(q(r, 'price').value), active: true, sort: n + 1 }; });
           if (sv.some(function (x) { return !x.name || !(x.price >= 0); })) return fail('Preencha nome e valor de todos os cortes.');
           await api.saveServices(sv);
-        } else if (key === 'painel') {
-          var pm = v('pnl-new').toLowerCase();
-          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(pm)) return fail('Informe um e-mail válido.');
-          await api.addPainelEmail(pm);
-          box.querySelector('#cf-pnl-new').value = '';
-          await drawPainel(el);
-          msg.textContent = 'E-mail liberado no paineldono.'; return;
         } else if (key === 'admins') {
           var em = v('adm-new').toLowerCase();
           if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return fail('Informe um e-mail válido.');
@@ -201,15 +189,6 @@
       box.innerHTML = list.length ? list.map(function (m) {
         return '<div class="cf-row" style="grid-template-columns:minmax(0,1fr) auto"><span>' + esc(m) + (m === me ? ' (você)' : '') + '</span>' + (m === me ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-adm-del="' + esc(m) + '">Remover</button>') + '</div>';
       }).join('') : '<p class="sum-hint">Nenhum e-mail aprovado ainda. Seu acesso atual vem da tabela de administradores.</p>';
-    } catch (error) { box.innerHTML = '<p class="cf-msg err">' + esc(error.message) + '</p>'; }
-  }
-  async function drawPainel(el) {
-    var box = el.querySelector('#cf-pnl'); if (!box) return;
-    try {
-      var list = await window.bookingApi.listPainelEmails();
-      box.innerHTML = list.length ? list.map(function (m) {
-        return '<div class="cf-row" style="grid-template-columns:minmax(0,1fr) auto"><span>' + esc(m) + '</span><button type="button" class="btn btn-ghost btn-sm" data-pnl-del="' + esc(m) + '">Remover</button></div>';
-      }).join('') : '<p class="sum-hint">Nenhum e-mail liberado no paineldono ainda.</p>';
     } catch (error) { box.innerHTML = '<p class="cf-msg err">' + esc(error.message) + '</p>'; }
   }
   window.PanelExtra = { renderRanking: renderRanking, renderConfig: renderConfig };

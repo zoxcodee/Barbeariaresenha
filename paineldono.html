@@ -32,7 +32,7 @@
       [].forEach.call(app.querySelectorAll('[data-t]'), function (b) { b.setAttribute('aria-pressed', b.dataset.t === t); });
       var fresh = tab.cloneNode(false); tab.replaceWith(fresh); tab = fresh;
       if (t === 'fin') R.Fin.mount(tab, { admin: true });
-      else window.PanelExtra.renderConfig(tab, function () { R.load(false); });
+      else window.PanelExtra.renderConfig(tab, function () { R.load(false); }, { noAccess: true });
     }
     app.querySelector('.tabs').onclick = function (e) { var b = e.target.closest('[data-t]'); if (b) show(b.dataset.t); };
     show('fin');

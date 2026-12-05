@@ -331,20 +331,7 @@
     addLancamento: async function (row) { var r = await requireClient().from('lancamentos').insert(row); fail(r.error); },
     deleteLancamento: async function (id) { var r = await requireClient().from('lancamentos').delete().eq('id', id); fail(r.error); },
 
-    /* ---------- paineldono (mesmas funções do dono, acesso exclusivo por e-mail) ---------- */
-    listPainelEmails: async function () {
-      var r = await requireClient().from('painel_emails').select('email').order('email');
-      fail(r.error);
-      return r.data.map(function (x) { return x.email; });
-    },
-    addPainelEmail: async function (email) {
-      var r = await requireClient().from('painel_emails').insert({ email: email });
-      fail(r.error);
-    },
-    removePainelEmail: async function (email) {
-      var r = await requireClient().from('painel_emails').delete().eq('email', email);
-      fail(r.error);
-    },
+    /* ---------- paineldono (mesmas funções do dono; a lista de e-mails só se altera pelo SQL Editor do Supabase) ---------- */
     signInPainel: async function (email, password) {
       var api = requireClient();
       var result = await api.auth.signInWithPassword({ email: email, password: password });
