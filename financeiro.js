@@ -1,4 +1,4 @@
-/* Financeiro: cortes (com o barbeiro que fez) e, só no painel do dono, saídas. Dados no Supabase (tabela lancamentos). */
+/* Financeiro: cortes (com o barbeiro que fez) e, só no painel financeiro, saídas. Dados no Supabase (tabela lancamentos). */
 (function () {
   'use strict';
   var R = window.Resenha, api = window.bookingApi, esc = R.esc;
