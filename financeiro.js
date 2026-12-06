@@ -8,24 +8,27 @@
   var cents = function (n) { return Math.round((Number(n) || 0) * 100); };
   var brl = function (c) { return (c < 0 ? '-' : '') + 'R$ ' + (Math.abs(c) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   var dateBR = function (k) { var p = String(k).split('-').map(Number), d = new Date(p[0], p[1] - 1, p[2]); return WD[d.getDay()] + ', ' + pad(p[2]) + '/' + pad(p[1]); };
-  function parseMoney(v) { v = String(v || '').replace(/R\$|\s/g, ''); if (v.indexOf(',') >= 0) v = v.replace(/\./g, '').replace(',', '.'); var n = Number(v); return isFinite(n) ? Math.round(n * 100) / 100 : NaN; }
+  function parseMoney(v) { v = String(v || '').replace(/R\$|\s/g, ''); if (v.indexOf(',') >= 0) v = v.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(v)) v = v.replace(/\./g, ''); var n = Number(v); return isFinite(n) ? Math.round(n * 100) / 100 : NaN; }
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var now = new Date(), S = { y: now.getFullYear(), m: now.getMonth(), rows: [], closed: {}, admin: false, root: null };
   var tt = null;
   function toast(msg) { var t = $('#toast'); if (!t) return; t.textContent = msg; t.hidden = false; clearTimeout(tt); tt = setTimeout(function () { t.hidden = true; }, 3200); }
   var bname = function (id) { var b = R.barbers.filter(function (x) { return x.id === id; })[0]; return b ? (b.short || b.name) : 'Barbeiro removido'; };
   var inMonth = function (r) { return r.entry_date.slice(0, 7) === S.y + '-' + pad(S.m + 1); };
+  /* No painel do barbeiro, "meus cortes" = os que são dele OU que ele lançou (mesmo escolhendo outro barbeiro). Antes, corte lançado para outro sumia da tela de quem lançou. */
+  var isMine = function (c) { return !S.only || c.barber_id === S.only || c.mine === true; };
+  var who = function (c) { return S.only && c.barber_id !== S.only ? ' <small style="color:var(--muted)">· para ' + esc(bname(c.barber_id)) + '</small>' : ''; };
   var ofKind = function (k) { return S.rows.filter(function (r) { return r.kind === k && inMonth(r); }); };
 
   async function reload() { try { S.rows = S.email ? await api.barberListCortes(S.email) : await api.listLancamentos(); } catch (e) { R.dialog({ title: 'Não foi possível carregar', message: e.message }); } render(); }
 
   function render() {
-    var el = S.root, cuts = ofKind('corte').filter(function (c) { return !S.only || c.barber_id === S.only; }), exps = S.admin ? ofKind('saida') : [];
+    var el = S.root, cuts = ofKind('corte').filter(isMine), exps = S.admin ? ofKind('saida') : [];
     $('#m-label', el).textContent = MESES[S.m] + ' ' + S.y;
     var inC = cuts.reduce(function (s, c) { return s + cents(c.amount); }, 0), outC = exps.reduce(function (s, c) { return s + cents(c.amount); }, 0), bal = inC - outC;
     var st = function (l, v, n, cls) { return '<div><span class="s-l">' + l + '</span><span class="s-v tnum ' + (cls || '') + '">' + v + '</span><span class="s-n">' + n + '</span></div>'; };
     var nc = cuts.length + ' corte' + (cuts.length === 1 ? '' : 's');
-    $('#stats', el).innerHTML = st('Entrou', brl(inC), nc + ' no mês', 'in') + (S.admin ? st('Saiu', brl(outC), exps.length + ' saída' + (exps.length === 1 ? '' : 's')) + st('Saldo do mês', brl(bal), 'entrou menos saiu', bal < 0 ? 'neg' : '') : '') + st('Média por corte', brl(cuts.length ? Math.round(inC / cuts.length) : 0), nc) + (S.only ? (function () { var all = S.rows.filter(function (r) { return r.kind === 'corte' && r.barber_id === S.only; }); return st('Total geral', brl(all.reduce(function (s, c) { return s + cents(c.amount); }, 0)), all.length + ' corte' + (all.length === 1 ? '' : 's') + ' desde o início'); })() : '');
+    $('#stats', el).innerHTML = st('Entrou', brl(inC), nc + ' no mês', 'in') + (S.admin ? st('Saiu', brl(outC), exps.length + ' saída' + (exps.length === 1 ? '' : 's')) + st('Saldo do mês', brl(bal), 'entrou menos saiu', bal < 0 ? 'neg' : '') : '') + st('Média por corte', brl(cuts.length ? Math.round(inC / cuts.length) : 0), nc) + (S.only ? (function () { var all = S.rows.filter(function (r) { return r.kind === 'corte' && isMine(r); }); return st('Total geral', brl(all.reduce(function (s, c) { return s + cents(c.amount); }, 0)), all.length + ' corte' + (all.length === 1 ? '' : 's') + ' desde o início'); })() : '');
     var map = {};
     R.barbers.forEach(function (b) { if (b.active) map[b.id] = { id: b.id, name: b.short || b.name, cuts: [], total: 0 }; });
     cuts.forEach(function (c) { var o = map[c.barber_id] || (map[c.barber_id] = { id: c.barber_id, name: bname(c.barber_id), cuts: [], total: 0 }); o.cuts.push(c); o.total += cents(c.amount); });
@@ -34,13 +37,13 @@
     if (S.only) {
       $('#rk-sub', el).textContent = MESES[S.m] + ' ' + S.y + ' · salvos na sua conta, para o dono e para o ranking';
       var sum = function (a) { return a.reduce(function (t, c) { return t + cents(c.amount); }, 0); }, plural = function (n) { return n + ' corte' + (n === 1 ? '' : 's'); };
-      var today = keyOf(new Date()), td = S.rows.filter(function (r) { return r.kind === 'corte' && r.barber_id === S.only && r.entry_date === today; });
+      var today = keyOf(new Date()), td = S.rows.filter(function (r) { return r.kind === 'corte' && isMine(r) && r.entry_date === today; });
       $('#today', el).innerHTML = '<div class="today"><div class="today-h"><div><span class="s-l">Hoje · ' + dateBR(today) + '</span><b class="today-v tnum">' + brl(sum(td)) + '</b></div><span class="today-n">' + plural(td.length) + ' hoje</span></div>' +
         (td.length ? '<div class="today-g">' + td.map(function (c) { return '<div class="cut-card"><div class="cc-top"><b>' + esc(c.description) + '</b><span class="tnum">' + brl(cents(c.amount)) + '</span></div><div class="cc-by">' + esc(bname(c.barber_id)) + '</div>' + (S.admin || c.mine ? '<div><button type="button" class="c-x" data-del="' + esc(c.id) + '">Remover</button></div>' : '') + '</div>'; }).join('') + '</div>' : '<p class="sum-hint">Nenhum corte hoje ainda. Toque em “Adicionar corte” para lançar o primeiro.</p>') + '</div>';
       var byDay = {}; cuts.forEach(function (c) { (byDay[c.entry_date] = byDay[c.entry_date] || []).push(c); });
       $('#rk', el).innerHTML = cuts.length ? '<div class="list-box">' + Object.keys(byDay).sort().reverse().map(function (d) {
         var a = byDay[d];
-        return '<div class="day"><div class="day-h"><b>' + dateBR(d) + '</b><span>' + plural(a.length) + ' · ' + brl(sum(a)) + '</span></div><ul class="cuts">' + a.map(function (c) { return '<li><span class="c-d"></span><span class="c-t">' + esc(c.description) + '</span><b class="c-v tnum">' + brl(cents(c.amount)) + '</b>' + del(c) + '</li>'; }).join('') + '</ul></div>';
+        return '<div class="day"><div class="day-h"><b>' + dateBR(d) + '</b><span>' + plural(a.length) + ' · ' + brl(sum(a)) + '</span></div><ul class="cuts">' + a.map(function (c) { return '<li><span class="c-d"></span><span class="c-t">' + esc(c.description) + who(c) + '</span><b class="c-v tnum">' + brl(cents(c.amount)) + '</b>' + del(c) + '</li>'; }).join('') + '</ul></div>';
       }).join('') + '</div>' : '<div class="empty-box">Nenhum corte neste mês.</div>';
       return;
     }
@@ -92,12 +95,45 @@
         var row = { kind: kind, barber_id: b, entry_date: dt, description: d, amount: v };
         if (S.email) await api.barberAddCorte(S.email, row); else await api.addLancamento(row);
         if (cut) try { localStorage.setItem('resenha-last-barber', b); } catch (x) {}
-        var p = dt.split('-').map(Number); S.y = p[0]; S.m = p[1] - 1; closeModal(); toast(cut ? 'Corte adicionado.' : 'Saída adicionada.'); reload();
+        var p = dt.split('-').map(Number); S.y = p[0]; S.m = p[1] - 1; closeModal(); toast(cut ? (S.only && b !== S.only ? 'Corte adicionado para ' + bname(b) + '.' : 'Corte adicionado.') : 'Saída adicionada.'); reload();
       } catch (x) { t.disabled = false; err.textContent = x.message; }
     });
   }
 
   R.Fin = {
+    /* Histórico (só dono): tudo que entrou, saiu, mudou ou foi removido, direto da auditoria do banco. */
+    history: async function (root) {
+      var rows = [], filter = '';
+      root.innerHTML = '<div class="dash-top"><div><h1>Histórico</h1><p class="sub">Tudo que foi lançado, alterado ou removido no financeiro, com quem fez e quando. Fica guardado no banco, mesmo que o Discord falhe.</p></div></div>' +
+        '<div class="actions"><button type="button" class="chip" data-f="" aria-pressed="true">Tudo</button><button type="button" class="chip" data-f="DELETE" aria-pressed="false">Removidos</button><button type="button" class="chip" data-f="UPDATE" aria-pressed="false">Alterados</button><button type="button" class="btn btn-ghost" data-r="1">Atualizar</button></div>' +
+        '<section class="sec"><div id="h-list"></div></section>';
+      var when = function (t) { try { return new Date(t).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
+      var lab = function (r) { var c = r.kind === 'corte'; return r.operacao === 'INSERT' ? (c ? 'Corte lançado' : 'Saída lançada') : r.operacao === 'UPDATE' ? (c ? 'Corte alterado' : 'Saída alterada') : (c ? 'Corte REMOVIDO' : 'Saída REMOVIDA'); };
+      function draw() {
+        [].forEach.call(root.querySelectorAll('[data-f]'), function (b) { b.setAttribute('aria-pressed', b.dataset.f === filter); });
+        var list = rows.filter(function (r) { return !filter || r.operacao === filter; });
+        $('#h-list', root).innerHTML = list.length ? '<div class="list-box"><ul class="cuts">' + list.map(function (r) {
+          var bad = r.operacao === 'DELETE', sty = bad ? ' style="color:var(--neg)"' : '', val = brl(cents(r.amount));
+          if (r.operacao === 'UPDATE' && r.antes_amount != null && cents(r.antes_amount) !== cents(r.amount)) val = brl(cents(r.antes_amount)) + ' → ' + val;
+          return '<li><span class="c-d">' + when(r.quando) + '</span><span class="c-t"><b' + sty + '>' + lab(r) + '</b> · ' + esc(r.description || '') + (r.kind === 'corte' ? ' · ' + esc(bname(r.barber_id)) : '') +
+            '<br><small style="color:var(--muted)">por ' + esc(r.quem || '—') + (r.entry_date ? ' · ref. ' + dateBR(r.entry_date) : '') + '</small></span><b class="c-v tnum"' + sty + '>' + val + '</b></li>';
+        }).join('') + '</ul></div>' : '<div class="empty-box">Nada por aqui.</div>';
+      }
+      async function load() {
+        $('#h-list', root).innerHTML = '<div class="empty-box">Carregando…</div>';
+        try { rows = await api.listHistorico(); } catch (e) {
+          rows = [];
+          R.dialog({ title: 'Não foi possível carregar o histórico', message: /admin_historico|schema cache|does not exist/i.test(e.message) ? 'Falta rodar 20261206000000_financeiro_corrige.sql no SQL Editor do Supabase.' : e.message });
+        }
+        draw();
+      }
+      root.addEventListener('click', function (e) {
+        var t = e.target.closest('button'); if (!t) return;
+        if (t.dataset.f !== undefined) { filter = t.dataset.f; return draw(); }
+        if (t.dataset.r) load();
+      });
+      await load();
+    },
     mount: async function (root, opts) {
       S.root = root; S.admin = !!(opts && opts.admin); S.email = (opts && opts.email) || ''; S.def = (opts && opts.barber) || ''; S.only = (opts && opts.only) || '';
       root.innerHTML = '<div class="dash-top"><div><h1>' + (S.only ? 'Meus cortes' : 'Financeiro') + '</h1><p class="sub">' + (S.only ? (opts.name ? 'Olá, ' + esc(opts.name) + '. ' : '') + 'Tudo que você lança fica salvo na sua conta, aparece para o dono e conta no ranking.' : 'Veja quanto entrou' + (S.admin ? ', quanto saiu' : '') + ' e quem está na frente no mês.') + '</p></div>' +

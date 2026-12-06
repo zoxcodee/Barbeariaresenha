@@ -323,16 +323,36 @@
 
     /* ---------- Barbeiro sem verificação de e-mail ---------- */
     barberEnter: async function (email) { var r = await requireClient().rpc('barber_enter', { p_email: email }); fail(r.error); return r.data || ''; },
-    barberListCortes: async function (email) { var r = await requireClient().rpc('barber_list_cortes', { p_email: email }); fail(r.error); return r.data; },
+    /* Busca TODAS as páginas (o Supabase devolve no máximo 1000 linhas por vez; antes o que passava disso sumia da tela). */
+    barberListCortes: async function (email) {
+      var a = requireClient(), rows = [], from = 0, size = 1000;
+      for (var i = 0; i < 200; i++) {
+        var r = await a.rpc('barber_list_cortes', { p_email: email }).range(from, from + size - 1);
+        fail(r.error);
+        rows = rows.concat(r.data || []);
+        if (!r.data || r.data.length < size) break;
+        from += size;
+      }
+      return rows;
+    },
     barberAddCorte: async function (email, row) { var r = await requireClient().rpc('barber_add_corte', { p_email: email, p_barber_id: row.barber_id, p_date: row.entry_date, p_desc: row.description, p_amount: row.amount }); fail(r.error); },
     barberDelCorte: async function (email, id) { var r = await requireClient().rpc('barber_del_corte', { p_email: email, p_id: id }); fail(r.error); },
     /* ---------- Financeiro (cortes e saídas) ---------- */
     listLancamentos: async function () {
       var a = requireClient(), u = await a.auth.getUser(), id = u.data && u.data.user ? u.data.user.id : '';
-      var r = await a.from('lancamentos').select('*').order('entry_date', { ascending: false }).range(0, 999);
-      fail(r.error);
-      return r.data.map(function (x) { x.mine = x.created_by === id; return x; });
+      var rows = [], from = 0, size = 1000;
+      for (var i = 0; i < 200; i++) {
+        /* ordem estável (data, criação, id): sem isso a paginação pode pular ou repetir lançamentos */
+        var r = await a.from('lancamentos').select('*').order('entry_date', { ascending: false }).order('created_at', { ascending: false }).order('id').range(from, from + size - 1);
+        fail(r.error);
+        rows = rows.concat(r.data || []);
+        if (!r.data || r.data.length < size) break;
+        from += size;
+      }
+      return rows.map(function (x) { x.mine = x.created_by === id; return x; });
     },
+    /* Histórico guardado no banco (auditoria): entradas, saídas, alterações e remoções, com quem fez. Só administrador. */
+    listHistorico: async function () { var r = await requireClient().rpc('admin_historico', { p_limite: 500 }); fail(r.error); return r.data || []; },
     addLancamento: async function (row) { var r = await requireClient().from('lancamentos').insert(row); fail(r.error); },
     deleteLancamento: async function (id) { var r = await requireClient().from('lancamentos').delete().eq('id', id); fail(r.error); },
 

@@ -36,12 +36,13 @@
   }
   async function panel() {
     out.hidden = false; await R.load(false);
-    app.innerHTML = '<div class="tabs" role="tablist"><button class="chip" data-t="fin">Financeiro</button><button class="chip" data-t="cfg">Configurações</button></div><div id="tab"></div>';
+    app.innerHTML = '<div class="tabs" role="tablist"><button class="chip" data-t="fin">Financeiro</button><button class="chip" data-t="hist">Histórico</button><button class="chip" data-t="cfg">Configurações</button></div><div id="tab"></div>';
     var tab = document.getElementById('tab');
     async function show(t) {
       [].forEach.call(app.querySelectorAll('[data-t]'), function (b) { b.setAttribute('aria-pressed', b.dataset.t === t); });
       var fresh = tab.cloneNode(false); tab.replaceWith(fresh); tab = fresh;
       if (t === 'fin') R.Fin.mount(tab, { admin: true });
+      else if (t === 'hist') R.Fin.history(tab);
       else window.PanelExtra.renderConfig(tab, function () { R.load(false); });
     }
     app.querySelector('.tabs').onclick = function (e) { var b = e.target.closest('[data-t]'); if (b) show(b.dataset.t); };
