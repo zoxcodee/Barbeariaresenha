@@ -1,7 +1,17 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex, nofollow"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230a0a0a'/%3E%3Ctext x='32' y='46' font-size='40' font-weight='800' text-anchor='middle' fill='%23d4af37' font-family='Arial,sans-serif'%3ER%3C/text%3E%3C/svg%3E"><link rel="stylesheet" href="painel.css"><title>Painel financeiro · Barbearia Resenha</title></head>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="robots" content="noindex, nofollow"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230a0a0a'/%3E%3Ctext x='32' y='46' font-size='40' font-weight='800' text-anchor='middle' fill='%23d4af37' font-family='Arial,sans-serif'%3ER%3C/text%3E%3C/svg%3E"><link rel="stylesheet" href="painel.css"><title>Painel financeiro · Barbearia Resenha</title><style>
+.topbar .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.btn-sair{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border:1px solid rgba(212,175,55,.45);border-radius:999px;background:rgba(212,175,55,.08);color:#d4af37;font:600 13px/1 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;letter-spacing:.03em;cursor:pointer;transition:background .2s,color .2s,border-color .2s,transform .1s}
+.btn-sair svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.btn-sair:hover{background:#d4af37;border-color:#d4af37;color:#0a0a0a}
+.btn-sair:hover svg{transform:translateX(2px)}
+.btn-sair:active{transform:scale(.96)}
+.btn-sair:focus-visible{outline:2px solid #d4af37;outline-offset:3px}
+.btn-sair[hidden]{display:none}
+@media (max-width:420px){.btn-sair{padding:8px 12px}}
+</style></head>
 <body>
-<div class="topbar"><div class="wrap"><span class="tag">Barbearia Resenha · painel financeiro</span><button type="button" class="link" id="out" hidden>Sair</button></div></div>
+<div class="topbar"><div class="wrap"><span class="tag">Barbearia Resenha · painel financeiro</span><button type="button" class="btn-sair" id="out" hidden aria-label="Sair da conta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg><span>Sair</span></button></div></div>
 <div class="pole" aria-hidden="true"></div>
 <div class="wrap dash" id="app"></div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
